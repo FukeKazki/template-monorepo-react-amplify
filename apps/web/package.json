@@ -5,9 +5,6 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:local": "aws amplifygen3 local run",
-    "db:seed": "aws amplifygen3 local backend seed",
-    "gen:types": "aws amplifygen3 local gen-types --output-file src/lib/amplify/database.types.ts && oxfmt src/lib/amplify/database.types.ts",
     "codegen": "tsr generate",
     "build": "pnpm codegen && tsc -b && vite build",
     "preview": "vite preview",

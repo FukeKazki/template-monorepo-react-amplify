@@ -28,3 +28,6 @@ apm_modules/
 .conductor/workflows/.artifacts/
 
 .env
+# Amplify local (aws amplifygen3 local init)
+.secrets/
+/amplify.local.json

@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "pnpm --filter @repo/web dev:local",
+    "dev": "pnpm --filter @repo/web dev",
+    "dev:local": "aws amplifygen3 local run",
+    "db:seed": "aws amplifygen3 local backend seed",
+    "gen:types": "aws amplifygen3 local gen-types --output-file apps/web/src/lib/amplify/database.types.ts && oxfmt apps/web/src/lib/amplify/database.types.ts",
     "build": "pnpm -r run build",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",

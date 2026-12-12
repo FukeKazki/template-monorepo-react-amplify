@@ -8,7 +8,8 @@ This file provides guidance to AI coding agents (Claude Code, etc.) when working
 
 ```bash
 pnpm install              # 依存関係のインストール
-pnpm dev                  # aws amplifygen3 local run（Docker 上のローカルバックエンド + apps/web の Vite dev server）
+pnpm dev:local            # aws amplifygen3 local run（Docker 上のローカルバックエンド + apps/web の Vite dev server）
+pnpm dev                  # apps/web の Vite だけ（local run がこれを起動する。単独では AMPLIFY_BACKEND_* が無いので通常は使わない）
 pnpm build                # 全ワークスペースをビルド（codegen → tsc -b && vite build）
 pnpm typecheck            # 全ワークスペースの型チェック（codegen → tsc -b --noEmit）
 pnpm test                 # 全ワークスペースのテスト（vitest run。unit + storybook 両プロジェクト）
@@ -18,10 +19,10 @@ pnpm format:check         # oxfmt のフォーマットチェック（CI相当�
 ```
 
 - `apps/web` の `codegen` は `tsr generate`（ルート生成）のみ。DBの型（`src/lib/amplify/database.types.ts`）は生成物だが**コミットする**（生成に動いているバックエンドが必要で、CIでは作れないため）。
-- DBの型の再生成: `pnpm --filter @repo/web gen:types`（`pnpm dev` 実行中に。マイグレーションを足したら必ず実行する）
-- マイグレーションの作成: `cd apps/web && aws amplifygen3 local migration create --description "<内容>"` → 生成された `migrations/<14桁タイムスタンプ>_<内容>.sql` にSQLを書く（`pnpm dev` 中なら `aws amplifygen3 local migration apply` で即適用）。**適用済みのファイルは編集しない**（次のデプロイが `checksum_mismatch` で失敗する。変更は新しいマイグレーションで行う）
-- ローカルDBへのシード投入: `pnpm --filter @repo/web db:seed`（`apps/web/seed.sql`。ローカル専用）
-- ローカルDBの作り直し: `cd apps/web && aws amplifygen3 local reset --seed`
+- DBの型の再生成: `pnpm gen:types`（`pnpm dev:local` 実行中に。マイグレーションを足したら必ず実行する）
+- マイグレーションの作成: `aws amplifygen3 local migration create --description "<内容>"`（リポジトリのルートで） → 生成された `migrations/<14桁タイムスタンプ>_<内容>.sql` にSQLを書く（`pnpm dev:local` 中なら `aws amplifygen3 local migration apply` で即適用）。**適用済みのファイルは編集しない**（次のデプロイが `checksum_mismatch` で失敗する。変更は新しいマイグレーションで行う）
+- ローカルDBへのシード投入: `pnpm db:seed`（ルートの `seed.sql`。ローカル専用）
+- ローカルDBの作り直し: `aws amplifygen3 local reset --seed`（リポジトリのルートで）
 - 単一テストの実行: `pnpm --filter @repo/web exec vitest run <path>` または `pnpm --filter @repo/web exec vitest <pattern>`（watchモード）
 - unitテストのみ実行（CIと同等）: `pnpm -r run test:unit`
 - Storybookの起動: `pnpm --filter @repo/web storybook`（ポート6006）
@@ -35,7 +36,7 @@ pnpm workspaces によるモノレポ。ワークスペース対象は `apps/*`�
 
 ### バックエンド（Amplify Gen 3）
 
-Amplify の設定とDBスキーマは `apps/web/` に置く（Amplify アプリの root-dir を `apps/web` にする前提。`migrations/` は `amplify.jsonc` と同じディレクトリに置く必要がある）。
+Amplify の設定とDBスキーマは**リポジトリのルート**に置く。Git 接続のデプロイは `amplify.jsonc` と `migrations/` をリポジトリのルートから読む（`apps/web/` に置いていた最初のデプロイでは、ビルド設定・認証設定・マイグレーションがすべて無視された）。ビルドは `deploy.root_directory`（= アプリの Root directory、`apps/web`）で実行され、`install` / `build` / `output_directory` はそこからの相対。`aws amplifygen3 local ...` はカレントディレクトリの `amplify.jsonc` / `migrations/` / `package.json` を使うので、ルートで実行する。
 
 - `amplify.jsonc` — アプリ設定。`deploy`（install / build / 出力先）、`spa_fallback`（クライアントルーティングの直リンクを `index.html` へ）、`backend.auth`（認証設定）。**`backend.auth` を書くと既定値が丸ごと置き換わる**ため `"emailAndPassword": { "enabled": true }` を消さないこと。`aws amplifygen3 local init` / `local backend add` はこのファイルを書き直してコメントや `spa_fallback` を落とすので、再実行した場合は差分を確認する。
 - `migrations/*.sql` — テーブル定義とアクセス制御（RLS）。生のSQLで書く（ORMは使わない）。新しいテーブルは「RLS有効・権限なし」で作られるので、`grant ... to authenticated` と `create policy` を必ず書く。現在の `products` は「サインイン済みユーザー全員が共有でCRUD」（`using (true)`）、未サインインの `anon` には何も許可していない。
@@ -76,26 +77,26 @@ Amplify の設定とDBスキーマは `apps/web/` に置く（Amplify アプリ�
 
 ```bash
 pnpm install
-pnpm dev                                   # 初回はバックエンドのイメージ取得に数分かかる。migrations/ が自動で適用される
-pnpm --filter @repo/web db:seed            # 別ターミナルで。商品3件を投入
+pnpm dev:local                             # 初回はバックエンドのイメージ取得に数分かかる。migrations/ が自動で適用される
+pnpm db:seed                               # 別ターミナルで。商品3件を投入
 ```
 
 `http://localhost:5173` を開くと `/sign-in` にリダイレクトされるので、`/sign-up` でアカウントを作る（ローカルでは確認メールは不要。送られたメールはローカルの Mailpit で見られる）。止めるときは `aws amplifygen3 local stop`（データは残る）。
 
 - **colima の既定設定ではホームディレクトリ配下しか Docker の VM に共有されない。** リポジトリを `/tmp` などに置くと `local run` が `Is a directory (os error 21)` で起動に失敗する。
-- `local run` は `apps/web` の `dev` スクリプトを `--port 5173 --strictPort` 付きで起動する。`dev` は `vite` のままにしておく。
+- `local run` はカレントディレクトリ（ルート）の `package.json` の `dev` スクリプトを `--port 5173 --strictPort` 付きで起動する。ルートの `dev` は `pnpm --filter @repo/web dev`（→ `vite`）のままにしておく（`dev` を `local run` にすると自分自身を呼び続ける）。
 - `pnpm` 11 以降はビルドスクリプトを持つ依存（esbuild など）を `pnpm-workspace.yaml` の `allowBuilds` に入れないとインストールに失敗する。
 
 ### デプロイ
 
 本番は Amplify Gen 3 にこのリポジトリを **Git 接続**して行う（push で自動デプロイ）。GitHub Actions はCIのみで、デプロイしない。
 
-初回のみ（AWS の認証情報が必要。`aws login` など）:
+初回のみ（AWS の認証情報が必要。例: `export AWS_PROFILE=<プロファイル>`）:
 
 ```bash
-# リポジトリのルートで。IAM ロールとアプリを作り、GitHub リポジトリを Git 接続し、apps/web をビルド対象にする
-aws amplifygen3 create --git . --git-branch main --filter apps/web
-git diff apps/web/amplify.jsonc  # create は amplify.jsonc を書き出すので、spa_fallback や backend.auth が消えていないか確認する
+# リポジトリのルートで。IAM ロールとアプリを作り、GitHub リポジトリを Git 接続する
+aws amplifygen3 create --git . --git-branch main   # --filter は付けない（付けると apps/web/amplify.jsonc を探す）。Root directory は deploy.root_directory から入る
+git diff amplify.jsonc  # create は amplify.jsonc を書き出すので、spa_fallback や backend.auth が消えていないか確認する
 ```
 
 - `main` への push が production、その他のブランチ・PR は preview 環境にデプロイされる。**ブランチや PR ごとに別のバックエンド（別DB）が作られ、マージやクローズでは消えない。** 不要になったら `aws amplifygen3 branch delete --name <branch> --env preview` で消す（放置すると費用がかかり続ける）。

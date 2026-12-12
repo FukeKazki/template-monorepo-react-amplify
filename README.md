@@ -5,11 +5,11 @@ pnpm workspaces によるモノレポの最小構成テンプレート。[AWS Am
 ## 構成
 
 ```
+amplify.jsonc     Amplify のアプリ設定（デプロイ・SPAフォールバック・認証）。Git デプロイはルートのこれを読む
+migrations/       テーブル定義と行レベルセキュリティ（SQL）
+seed.sql          ローカル開発用の初期データ
 apps/
-  web/            Vite + React + TypeScript の SPA
-    amplify.jsonc   Amplify のアプリ設定（デプロイ・SPAフォールバック・認証）
-    migrations/     テーブル定義と行レベルセキュリティ（SQL）
-    seed.sql        ローカル開発用の初期データ
+  web/            Vite + React + TypeScript の SPA（Amplify の Root directory）
 ```
 
 - バックエンド: Amplify Gen 3 のマネージドバックエンド（PostgreSQL + PostgREST互換の Data API + [Better Auth](https://www.better-auth.com/) による認証）。自前のAPIサーバーは持たず、SPA から `@aws-amplifygen3/backend-client-js` で直接呼ぶ。認可は行レベルセキュリティ（RLS）で書く。
@@ -20,7 +20,7 @@ apps/
 
 - [Vite](https://vite.dev/) + [React](https://react.dev/) + TypeScript
 - ルーティング: [TanStack Router](https://tanstack.com/router)（ファイルベース。`routes/_authenticated/` 配下はサインイン必須）
-- データフェッチ: [TanStack Query](https://tanstack.com/query) + Amplify の Data API（テーブルの型は `pnpm --filter @repo/web gen:types` でDBから生成してコミット）
+- データフェッチ: [TanStack Query](https://tanstack.com/query) + Amplify の Data API（テーブルの型は `pnpm gen:types` でDBから生成してコミット）
 - 認証: メールアドレス + パスワード（サインイン・サインアップ画面を同梱）
 - テーブル: [TanStack Table](https://tanstack.com/table)（`shadcn/ui` のDataTableパターンで利用）
 - スキーマ検証: [valibot](https://valibot.dev/)
@@ -36,8 +36,8 @@ apps/
 
 ```bash
 pnpm install
-pnpm dev                                   # Docker 上のローカルバックエンド + Vite（http://localhost:5173）
-pnpm --filter @repo/web db:seed            # 別ターミナルで初期データを投入
+pnpm dev:local                             # Docker 上のローカルバックエンド + Vite（http://localhost:5173）
+pnpm db:seed                               # 別ターミナルで初期データを投入
 ```
 
 `/sign-up` でアカウントを作るとサインインした状態になる。colima を使っている場合、リポジトリはホームディレクトリ配下に置くこと（`/tmp` などでは起動に失敗する）。
@@ -54,7 +54,7 @@ pnpm --filter @repo/web db:seed            # 別ターミナルで初期デー�
 リポジトリのルートで一度だけ実行する（AWS の認証情報が必要）。
 
 ```bash
-aws amplifygen3 create --git . --git-branch main --filter apps/web
+aws amplifygen3 create --git . --git-branch main   # --filter は付けない（付けると apps/web/amplify.jsonc を探す）。Root directory は deploy.root_directory から入る
 ```
 
 以降は `main` への push で production に、その他のブランチ・PR は preview 環境に自動デプロイされる。ブランチごとに作られるバックエンドは自動では消えないので、不要になったら `aws amplifygen3 branch delete` で消す。

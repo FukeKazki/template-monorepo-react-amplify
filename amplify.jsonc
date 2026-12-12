@@ -1,11 +1,13 @@
 {
-  "name": "template-monorepo-react",
+  "name": "template-monorepo-react-amplify",
   "env": {
     "production": {},
     "preview": {},
   },
   "deploy": {
-    // Amplify の root-dir は apps/web。pnpm は親の pnpm-workspace.yaml を見て workspace 全体を入れる
+    // Git デプロイはこのファイルと migrations/ をリポジトリのルートから読む。install/build/output はアプリの root_directory（apps/web）基準
+    "root_directory": "apps/web",
+    // pnpm は親の pnpm-workspace.yaml を見て workspace 全体を入れる
     "install": "pnpm install --frozen-lockfile",
     "build": "pnpm build",
     "output_directory": "dist",
