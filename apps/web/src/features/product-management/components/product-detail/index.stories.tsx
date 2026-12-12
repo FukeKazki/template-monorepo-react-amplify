@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { delay, http, HttpResponse } from "msw";
 import { expect, screen, userEvent, within } from "storybook/test";
 import * as v from "valibot";
-import { defaultProducts } from "@/lib/msw/handlers";
+import { defaultProducts, pgrstJson, productsUrl } from "@/lib/msw/handlers";
 import { ProductIdSchema } from "../../read-model/product-id";
 import { ProductDetail } from "./index";
 
@@ -29,10 +29,9 @@ export const Default: Story = {
 export const Loading: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.get("/api/products/:id", async ({ params }) => {
+      http.get(productsUrl, async () => {
         await delay("infinite");
-        const product = defaultProducts.find((product) => product.id === params.id);
-        return HttpResponse.json(product ?? defaultProducts[0]!);
+        return HttpResponse.json([]);
       }),
     );
   },
@@ -57,10 +56,9 @@ export const NotFound: Story = {
 export const InvalidData: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.get("/api/products/:id", ({ params }) => {
-        const product = defaultProducts.find((product) => product.id === params.id);
-        return HttpResponse.json({ ...(product ?? defaultProducts[0]!), imageUrl: "invalid-url" });
-      }),
+      http.get(productsUrl, ({ request }) =>
+        pgrstJson(request, [{ ...defaultProducts[0]!, imageUrl: "invalid-url" }]),
+      ),
     );
   },
   play: async ({ canvasElement }) => {
@@ -75,7 +73,7 @@ export const InvalidData: Story = {
 export const FetchError: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.get("/api/products/:id", () =>
+      http.get(productsUrl, () =>
         HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
       ),
     );
@@ -107,7 +105,7 @@ export const Delete: Story = {
 export const DeleteError: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.delete("/api/products/:id", () =>
+      http.delete(productsUrl, () =>
         HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
       ),
     );

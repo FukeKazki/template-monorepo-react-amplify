@@ -1,22 +1,23 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { TaggedError } from "better-result";
-import type { InferRequestType, InferResponseType } from "hono/client";
-import { apiClient } from "@/lib/hono/client";
+import { backend } from "@/lib/amplify/client";
+import { PRODUCT_RECORD_COLUMNS, type ProductDetailRecord } from "../port/fetch-product-detail";
 
 export class UpdateProductError extends TaggedError("UpdateProductError")<{
   cause?: unknown;
 }> {}
 
-type UpdateProductRequest = InferRequestType<(typeof apiClient.products)[":id"]["$put"]>;
-type UpdateProductInput = UpdateProductRequest["json"] & { id: string };
-type UpdateProductOutput = InferResponseType<(typeof apiClient.products)[":id"]["$put"], 200>;
-
-const putProduct = async ({ id, ...body }: UpdateProductInput) => {
-  const res = await apiClient.products[":id"].$put({ param: { id }, json: body });
-  if (res.status !== 200) {
-    throw new UpdateProductError({ cause: await res.json() });
+const updateProductRecord = async ({ id, imageUrl, ...input }: ProductDetailRecord) => {
+  const { data, error } = await backend
+    .from("products")
+    .update({ ...input, image_url: imageUrl })
+    .eq("id", id)
+    .select(PRODUCT_RECORD_COLUMNS)
+    .single();
+  if (error) {
+    throw new UpdateProductError({ cause: error });
   }
-  return await res.json();
+  return data;
 };
 
 export const useUpdateProduct = () => {
@@ -25,8 +26,8 @@ export const useUpdateProduct = () => {
     mutateAsync: updateProduct,
     isPending: isUpdatingProduct,
     error,
-  } = useMutation<UpdateProductOutput, UpdateProductError, UpdateProductInput>({
-    mutationFn: putProduct,
+  } = useMutation<ProductDetailRecord, UpdateProductError, ProductDetailRecord>({
+    mutationFn: updateProductRecord,
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["productList"] });
       queryClient.invalidateQueries({ queryKey: ["productDetail", data.id] });

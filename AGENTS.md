@@ -8,129 +8,100 @@ This file provides guidance to AI coding agents (Claude Code, etc.) when working
 
 ```bash
 pnpm install              # 依存関係のインストール
-pnpm dev                  # apps/web の Vite dev server を起動
-pnpm dev:api              # apps/api の wrangler dev を起動（http://localhost:8787）
+pnpm dev                  # aws amplifygen3 local run（Docker 上のローカルバックエンド + apps/web の Vite dev server）
 pnpm build                # 全ワークスペースをビルド（codegen → tsc -b && vite build）
-pnpm typecheck             # 全ワークスペースの型チェック（codegen → tsc -b --noEmit）
-pnpm test                  # 全ワークスペースのテスト（vitest run。unit + storybook 両プロジェクト）
-pnpm lint                  # oxlint によるlint（ルート実行、ワークスペース横断）
-pnpm format                # oxfmt によるフォーマット
-pnpm format:check          # oxfmt のフォーマットチェック（CI相当）
-pnpm deploy                # apps/api → apps/web の順に wrangler deploy（Service Bindingの参照先を先に用意する必要があるため順序固定）
+pnpm typecheck            # 全ワークスペースの型チェック（codegen → tsc -b --noEmit）
+pnpm test                 # 全ワークスペースのテスト（vitest run。unit + storybook 両プロジェクト）
+pnpm lint                 # oxlint によるlint（ルート実行、ワークスペース横断）
+pnpm format               # oxfmt によるフォーマット
+pnpm format:check         # oxfmt のフォーマットチェック（CI相当）
 ```
 
-- `apps/web` の `build` / `typecheck` は事前に `codegen`（`tsr generate` によるルート生成 + `@repo/api` の `build:types` によるAPI型定義の出力 + `wrangler types` による `worker-configuration.d.ts` 生成）を実行してから本処理に入る。`build` / `typecheck` は `tsconfig.json`（`src/`）と `tsconfig.worker.json`（`worker/`）の両方を通す。
-- `apps/api` の `typecheck` は `build:types`（`wrangler types` → `tsc -p tsconfig.build.json`）そのもの。型チェックと同時に `apps/web` が読む `.d.ts` を `dist-types/` に出力する。`build` は `build:types` + `wrangler deploy --dry-run`。
-- `apps/web` へ渡すAPI型定義の再生成: `pnpm --filter @repo/api run build:types`
+- `apps/web` の `codegen` は `tsr generate`（ルート生成）のみ。DBの型（`src/lib/amplify/database.types.ts`）は生成物だが**コミットする**（生成に動いているバックエンドが必要で、CIでは作れないため）。
+- DBの型の再生成: `pnpm --filter @repo/web gen:types`（`pnpm dev` 実行中に。マイグレーションを足したら必ず実行する）
+- マイグレーションの作成: `cd apps/web && aws amplifygen3 local migration create --description "<内容>"` → 生成された `migrations/<14桁タイムスタンプ>_<内容>.sql` にSQLを書く（`pnpm dev` 中なら `aws amplifygen3 local migration apply` で即適用）。**適用済みのファイルは編集しない**（次のデプロイが `checksum_mismatch` で失敗する。変更は新しいマイグレーションで行う）
+- ローカルDBへのシード投入: `pnpm --filter @repo/web db:seed`（`apps/web/seed.sql`。ローカル専用）
+- ローカルDBの作り直し: `cd apps/web && aws amplifygen3 local reset --seed`
 - 単一テストの実行: `pnpm --filter @repo/web exec vitest run <path>` または `pnpm --filter @repo/web exec vitest <pattern>`（watchモード）
 - unitテストのみ実行（CIと同等）: `pnpm -r run test:unit`
 - Storybookの起動: `pnpm --filter @repo/web storybook`（ポート6006）
 - Storybookのビルド: `pnpm --filter @repo/web build-storybook`
-- D1マイグレーションSQLの生成: `pnpm --filter @repo/api db:generate`（`apps/api/src/features/*/repo/table.ts` から `apps/api/drizzle/migrations/` へ。**コミットする**）
-- D1マイグレーションの適用（ローカル）: `pnpm --filter @repo/api db:migrate` / （リモート）: `pnpm --filter @repo/api db:migrate:remote`（`apps/api/wrangler.jsonc` に実際の `database_id` を設定済みであることが前提。後述）
-- D1へのシード投入（ローカルのみ）: `pnpm --filter @repo/api db:seed`
 
-CI（[ci.yml](.github/workflows/ci.yml)）は `lint` → `format:check` → `typecheck` → `test:unit`（Storybookのplay関数テストは含まない） → `build` の順で実行される。api とweb の契約のズレは `typecheck` が検出する。変更後はこの順でローカル確認するとCI通過の見込みが立てやすい。
+CI（[ci.yml](.github/workflows/ci.yml)）は `lint` → `format:check` → `typecheck` → `test:unit`（Storybookのplay関数テストは含まない） → `build` の順で実行される。変更後はこの順でローカル確認するとCI通過の見込みが立てやすい。デプロイはCIでは行わない（後述）。
 
 ## アーキテクチャ
 
-pnpm workspaces によるモノレポ。ワークスペース対象は `apps/*`（[pnpm-workspace.yaml](pnpm-workspace.yaml)）で、現状 `apps/web`（React SPA）と `apps/api`（Cloudflare Workers 上の Hono APIサーバー）の2つ。両者は **Hono RPC の型（`apps/api` が export する `AppType`）だけを介して繋がる**（ランタイムコードの共有はしない）。
+pnpm workspaces によるモノレポ。ワークスペース対象は `apps/*`（[pnpm-workspace.yaml](pnpm-workspace.yaml)）で、現状は `apps/web`（React SPA）のみ。バックエンドは自前のAPIサーバーを持たず、**AWS Amplify Gen 3** のマネージドバックエンド（PostgreSQL + PostgREST互換の Data API + Better Auth による認証）を SPA から直接使う。
 
-### apps/api の構造
+### バックエンド（Amplify Gen 3）
 
-- `src/index.ts` — Workerのエントリ。`export default app`（Honoの`.fetch`）。`new Hono<{ Bindings: Env }>()` で D1 などのバインディング型を通し、feature単位のサブアプリを `.route("/", ...)` でマウントする。**チェーンで書くこと**（`app.route(...)` を別行にするとRPCの型が落ちる）。あわせて `apps/web` に渡す `AppType` を export する。`Hono<BlankEnv, ExtractSchema<typeof app>, "/">` としてBindings（`Env`）を落とし、Workers固有のグローバル型がweb側に漏れないようにしている。
-- `src/lib/db.ts` — `createDb(d1: D1Database)` で `drizzle-orm/d1` の `Db` インスタンスを組み立てる薄いラッパー。
-- `src/features/<feature-name>/` — `route.ts`（Honoのサブアプリ。`new Hono<{ Bindings: Env }>()`。各ハンドラの冒頭で `createProductRepo(createDb(c.env.DB))` のように repo を組み立てて usecase に渡す composition root）、`usecase/`（ユースケース単位に1ファイル。例: `get-product-list.ts`, `create-product.ts`。第1引数で `ProductRepo` を受け取る async 関数。`domain/` と `repo/` を呼び出し、DTOへの詰め替えを担う。`schema.ts` もここに置く。valibotスキーマとDTO型 `XxxDTO` を定義）、`domain/`（ドメインモデル。`product.ts` にエンティティ本体を関数型・不変オブジェクトで表現し、`ports.ts` に `FindById`/`Save` のような repo 操作の関数型シグネチャ（戻り値は `Promise`）と `ProductRepo` 型、`TaggedError`（`better-result`）による `XxxNotFoundError` などのエラー型を定義する。Cloudflare / Drizzle の型には依存させない）、`repo/`（データアクセス。Drizzle ORM 経由の D1。`table.ts` にテーブル定義（`drizzle-kit` の `schema` glob 対象）、操作単位に1ファイル（`findAll.ts`, `findById.ts`, `save.ts`, `remove.ts`）で `(db: Db) => Port` のファクトリとして実装し、not foundなどはドメインのエラー型を返す。`index.ts` の `createProductRepo(db)` が feature 単位の composition root）の構成。`apps/web` の feature ディレクトリ規約に揃えている。
-- `wrangler.jsonc` — Cloudflare Workers の設定。`d1_databases` で D1 バインディング（`binding: "DB"`）を定義する。`database_id` は実際のCloudflare D1データベースのUUIDを**直接コミットする**（UUID自体は秘匿情報ではなく、操作にはCloudflareアカウントの認証情報が別途必要なため）。`wrangler types` が `worker-configuration.d.ts`（gitignore対象）を生成し、`Env.DB: D1Database` を含むWorkersのランタイム型を供給する。`tsconfig.json` では `lib` から `DOM` を外している。
-- `tsconfig.build.json` — `apps/web` に渡す型定義の出力設定（`emitDeclarationOnly` で `dist-types/` へ）。`package.json` の `exports["./app-type"]` がその入口で、web は `@repo/api/app-type` から `AppType` を type-only import する。
-- `drizzle.config.ts` / `drizzle/migrations/` — `drizzle-kit generate` が `src/features/*/repo/table.ts` から読み取ってマイグレーションSQLを `drizzle/migrations/` に出力する（**コミットする**）。適用は `wrangler d1 migrations apply` 側で行うため `driver: "d1-http"` は付けない（Cloudflare APIトークン不要）。
-- `drizzle/seed.sql` — ローカル開発用の初期データ（`INSERT OR IGNORE`）。マイグレーションには含めず、`db:seed` で別途投入する。リモートには流し込まない。
+Amplify の設定とDBスキーマは `apps/web/` に置く（Amplify アプリの root-dir を `apps/web` にする前提。`migrations/` は `amplify.jsonc` と同じディレクトリに置く必要がある）。
+
+- `amplify.jsonc` — アプリ設定。`deploy`（install / build / 出力先）、`spa_fallback`（クライアントルーティングの直リンクを `index.html` へ）、`backend.auth`（認証設定）。**`backend.auth` を書くと既定値が丸ごと置き換わる**ため `"emailAndPassword": { "enabled": true }` を消さないこと。`aws amplifygen3 local init` / `local backend add` はこのファイルを書き直してコメントや `spa_fallback` を落とすので、再実行した場合は差分を確認する。
+- `migrations/*.sql` — テーブル定義とアクセス制御（RLS）。生のSQLで書く（ORMは使わない）。新しいテーブルは「RLS有効・権限なし」で作られるので、`grant ... to authenticated` と `create policy` を必ず書く。現在の `products` は「サインイン済みユーザー全員が共有でCRUD」（`using (true)`）、未サインインの `anon` には何も許可していない。
+- `seed.sql` — ローカル開発用の初期データ。クラウドには流さない。
+- `.secrets/`・`amplify.local.json` — `local init` が作るローカル専用ファイル（gitignore対象）。
 
 ### apps/web の構造
 
-- `src/features/<feature-name>/` — 機能単位のディレクトリに、`components/`（コンポーネントと `*.stories.tsx`）、`query/`（TanStack Queryの `useQuery` カスタムフック）、`mutation/`（TanStack Queryの `useMutation` カスタムフック）、`read-model/`（valibotでのスキーマ検証・整形ロジックとその `*.spec.ts`）などのサブディレクトリを持つ構成（例: `features/product-management/`）。新規機能もこのパターンに従う。
-- `src/routes/` — TanStack Routerのファイルベースルーティング定義（`__root.tsx` がルートレイアウト）。ここから `routeTree.gen.ts` が自動生成されるため、生成物は直接編集しない。
+- `src/lib/amplify/client.ts` — `createClient<Database>()` で作るバックエンドクライアント（`backend`）。Data API（`backend.from("products")...`、postgrest-js互換）と認証（`backend.auth.signIn.email` など、better-auth互換）の両方を持つ。URLと公開キーは `import.meta.env.AMPLIFY_BACKEND_URL` / `AMPLIFY_BACKEND_PUBLISHABLE_KEY`（`local run` と Amplify のビルドが環境変数として注入し、`vite.config.ts` の `envPrefix` でブラウザに渡す）。
+- `src/lib/amplify/database.types.ts` — `pnpm gen:types` の生成物（コミット対象。手で編集しない）。
+- `src/features/<feature-name>/` — 機能単位のディレクトリに、`components/`（コンポーネントと `*.stories.tsx`）、`query/`（TanStack Queryの `useQuery` カスタムフック）、`mutation/`（TanStack Queryの `useMutation` カスタムフック）、`port/`（取得関数の型とエラー型、select する列）、`read-model/`（valibotでのスキーマ検証・整形ロジックとその `*.spec.ts`）などのサブディレクトリを持つ構成（例: `features/product-management/`、`features/auth/`）。新規機能もこのパターンに従う。
+- `src/routes/` — TanStack Routerのファイルベースルーティング定義（`__root.tsx` がルートレイアウト）。`_authenticated.tsx` はパスを持たないレイアウトルートで、`beforeLoad` で `backend.auth.getSession()` を確認し、未サインインなら `/sign-in` にリダイレクトする。**サインインが必要な画面は `routes/_authenticated/` 配下に置く**。`sign-in.tsx` / `sign-up.tsx` は誰でも開ける。`routeTree.gen.ts` は自動生成物なので直接編集しない。
 - `src/ui/` — shadcn/ui 由来の再利用可能UIプリミティブ（例: `ui/button.tsx`）。shadcn CLIで追加されるコンポーネントの置き場所（[components.json](apps/web/components.json) の `aliases.ui` 参照）。
-- `src/lib/api/client.ts` — `hono/client` の `hc<AppType>` で作るRPCクライアント（`apiClient`）。型は `@repo/api/app-type` から直接受け取るのでコード生成物は無い。
-- `src/lib/msw/` — MSWのリクエストハンドラ（`handlers.ts`。素の `msw` で定義し、レスポンスの形だけ `InferResponseType` でAPIの型に縛る）と、Node向け（`node.ts`、Vitestのunitテストで使用）・ブラウザ向け（`browser.ts`、`dev-entry.ts` 経由で開発サーバーとStorybookが使用）のセットアップ。ハンドラは1箇所（`handlers.ts`）に定義し、開発サーバー・テスト・Storybookの3箇所で共有する。
+- `src/lib/msw/` — MSWのリクエストハンドラ（`handlers.ts`）と Node 向けセットアップ（`node.ts`、Vitestのunitテストで使用）。Storybook は `.storybook/preview.tsx` の `msw-storybook-addon` から同じ `handlers` を使う。開発サーバーではMSWを使わない（`local run` の本物のバックエンドに繋ぐ）。
 - `src/lib/utils.ts` — `cn()` などの共通ユーティリティ。
-- `src/dev-entry.ts` — 開発サーバー起動時にMSWのService Workerを起動してから `main.tsx` を読み込むエントリポイント。`vite.config.ts` の `dev-entry` プラグインが `USE_MOCK=false` でない限り `index.html` の読み込み先をこちらに差し替える。
 - `src/test/setup.ts` — Vitestの `unit` プロジェクト向けグローバルセットアップ（MSWサーバーの起動/リセット/終了、Testing Libraryの `cleanup`）。
 - パスエイリアス `@/*` は `src/*` を指す（[tsconfig.json](apps/web/tsconfig.json) と [vite.config.ts](apps/web/vite.config.ts) の両方で定義）。
-- `worker/index.ts` — 本番デプロイ用のCloudflare Workerエントリ。`/api/*` をprefixを剥がした上でService Binding（`env.API`）経由で `apps/api` Workerへ転送し、それ以外は `env.ASSETS`（Vite の `dist` をビルドしたStatic Assets）へ委譲する薄い実装。開発サーバー（`pnpm dev`）はこのWorkerを経由せず、`vite.config.ts` の `server.proxy` を使う。
-- `wrangler.jsonc` — `apps/web` Worker（`template-monorepo-web`）の設定。`assets.directory` が `dist`、`services[0].service` は `apps/api` の `wrangler.jsonc` の `name`（`template-monorepo-api`）と一致させる必要がある。`assets.run_worker_first: ["/api/*"]` が無いとSPAフォールバックが先に効いて `/api/*` にも `index.html` が返り、Workerまで到達しない。
-- `tsconfig.worker.json` — `worker/` 用の型チェック専用tsconfig。DOM libを含む `tsconfig.json`（`src/` 用）とは分離し、`apps/api/tsconfig.json` と同じ方針でWorkersランタイム型（`worker-configuration.d.ts`）のみを使う。`codegen` の `wrangler types` が生成する。
 
-### API・データフェッチ
+### データフェッチ
 
-型は **`apps/api` の実装 → `apps/api/dist-types/`（`.d.ts`） → `apps/web`** という一方向で流れる。契約ファイルもコード生成物も無く、api側の変更は `pnpm typecheck` がそのままweb側の型エラーとして検出する。
+型は **`migrations/*.sql` → ローカルDB → `pnpm gen:types` → `database.types.ts` → `backend` クライアント** の順に流れる。テーブルや列を変えたら、マイグレーションを適用してから `gen:types` を実行し、`pnpm typecheck` で呼び出し側のズレを検出する。
 
-1. `apps/api/src/features/<name>/schema.ts` にvalibotスキーマを定義し、`route.ts` の `sValidator`（`@hono/standard-validator`）に渡す。
-2. `pnpm --filter @repo/api run build:types`（`pnpm typecheck` や web の `codegen` からも自動実行）で `dist-types/` を更新する。
-3. `apps/web` は `@/lib/api/client` の `apiClient` から補完付きで呼ぶ。
+- データアクセスは `backend.from(...)` を `features/<name>/query/` `mutation/` の TanStack Query フック内に閉じ込める。コンポーネントから直接呼ばない。
+- DBの列名は snake_case（`image_url`）、アプリ側は camelCase（`imageUrl`）。読み込みは select の別名（`port/fetch-product-detail.ts` の `PRODUCT_RECORD_COLUMNS = "id, name, price, imageUrl:image_url"`）で、書き込みは mutation 内で `image_url: imageUrl` に詰め替える。
+- 戻り値は `{ data, error }`。`error` を見て feature ごとの `TaggedError`（`better-result`）に包む。1件取得は `.maybeSingle()` で、`data === null` を not found とする（uuid として不正な id は PostgreSQL が `22P02` を返すので、これも not found 扱い）。
+- 値の制約（必須、0以上など）はフォームの valibot スキーマと SQL の `CHECK` 制約の両方で守る。サーバー側のロジックが必要になったら、Postgres の関数（`backend.rpc(...)`）を検討する。
+- APIレスポンスの検証・変形はvalibotのスキーマを `features/<name>/read-model/` に定義し、`safeParse` で行う。
 
-- **ルートはメソッドチェーンで定義する**（[route.ts](apps/api/src/features/product-management/route.ts) 参照）。途中で変数に受け直すとRPCの型が落ちる。同様に `apps/api/src/index.ts` の `.route()` もチェーンで書く。
-- **ステータスコードを明示する**（`c.json(product, 200)` / `c.json(x, 201)`）。クライアント側は `res.status` で分岐して `await res.json()` の型をナローイングするため、省略すると型が絞れない。
-- ルートのパスは `apps/api` 側では**ルート直下**（`/products`）に定義する。`apiClient` の baseUrl（`origin + /api`）が `/api` を前置する前提のため、api側に `basePath("/api")` を付けると二重になる。
-- バリデーション失敗時はデフォルトだとvalibotのissueがそのまま返るため、`sValidator` の第3引数のhookで `{ message }` の形に揃える（`param` バリデータにも付けて400のレスポンス形を統一する）。
-- **`hono` のバージョンは `apps/api` と `apps/web` で揃える**。ズレると "excessively deep" 型エラーや型が `any` に落ちる原因になる。`AppType` の補完が効かなくなったときは、バージョン差異・`dist-types/` の未生成・TSサーバーの再起動忘れをこの順で疑う。
-- APIアクセスは `apiClient` 経由で行い、TanStack Queryの `useQuery`/`useMutation` でラップする（`features/<name>/query/` `mutation/` 配下）。リクエスト/レスポンスの型は `hono/client` の `InferRequestType` / `InferResponseType` から引く。
-- APIレスポンスの検証・変形はvalibotのスキーマを `features/<name>/read-model/` に定義し、`safeParse` で行う（transport非依存の層なのでRPCの型とは独立している）。
-- モックは `src/lib/msw/handlers.ts` に素の `msw` の `http` ヘルパーで定義する（パスは `/api` を含めたフルパス）。開発サーバー（`dev-entry.ts` → `browser.ts`）、Vitestのunitテスト（`test/setup.ts` → `node.ts`）、Storybook（`.storybook/preview.tsx` の `msw-storybook-addon`）が同じハンドラを参照するため、実装より先にハンドラを追加/更新すると三箇所に反映される。
+### モック（unitテスト・Storybook）
 
-### 実APIに繋いで動かす
+- `vite.config.ts` は Vitest / Storybook 実行時に `AMPLIFY_BACKEND_URL=http://localhost:59999`（ダミー）を注入し、MSWがそこへの通信を受ける。ループバックにしているのは、SDK が local run と同じ cookie モードで動き、モックすべき認証の通信が少なくて済むため（非ループバックの `http://` は SDK が拒否する）。
+- ハンドラは PostgREST の形で書く（`GET <url>/rest/products?id=eq.<id>` など）。`.single()` / `.maybeSingle()` の要求は `Accept: application/vnd.pgrst.object+json` で来るので、Story でレスポンスを差し替えるときは `pgrstJson(request, rows)` を使う。
+- 既定のハンドラは「サインイン済み」として振る舞う。SDK はリクエストのたびに `/auth/get-session` と `/auth/token`（Data API 用の JWT。exp だけ読まれるので署名なしで足りる）を呼ぶため、この2つは常に必要。
 
-デフォルトの `pnpm dev` はMSWのモックを使う。実際の `apps/api` に繋ぐ場合、初回はローカルD1の初期化が必要:
+### ローカル開発
+
+前提: Docker（または Finch）と、`aws amplifygen3` を含む最新の AWS CLI v2（`aws amplifygen3 help` で確認）。ローカルでは AWS の認証情報は不要。
 
 ```bash
-pnpm --filter @repo/api db:generate    # 初回のみ（migrations/0000_*.sql が既にあれば不要）
-pnpm --filter @repo/api db:migrate     # ローカルD1（.wrangler/state 配下）にテーブル作成
-pnpm --filter @repo/api db:seed        # 商品3件を投入
+pnpm install
+pnpm dev                                   # 初回はバックエンドのイメージ取得に数分かかる。migrations/ が自動で適用される
+pnpm --filter @repo/web db:seed            # 別ターミナルで。商品3件を投入
 ```
 
-```bash
-pnpm dev:api                    # ターミナル1: wrangler dev (http://localhost:8787)
-USE_MOCK=false pnpm dev         # ターミナル2: MSWを止めてViteのproxy経由でapps/apiへ
-```
+`http://localhost:5173` を開くと `/sign-in` にリダイレクトされるので、`/sign-up` でアカウントを作る（ローカルでは確認メールは不要。送られたメールはローカルの Mailpit で見られる）。止めるときは `aws amplifygen3 local stop`（データは残る）。
 
-`apps/web/vite.config.ts` の `server.proxy` が `/api` を `http://localhost:8787` に転送し、`/api` プレフィックスを剥がす。転送先は `VITE_API_PROXY_TARGET` で差し替えられる。Storybookとunitテストは常にMSWを使う。
+- **colima の既定設定ではホームディレクトリ配下しか Docker の VM に共有されない。** リポジトリを `/tmp` などに置くと `local run` が `Is a directory (os error 21)` で起動に失敗する。
+- `local run` は `apps/web` の `dev` スクリプトを `--port 5173 --strictPort` 付きで起動する。`dev` は `vite` のままにしておく。
+- `pnpm` 11 以降はビルドスクリプトを持つ依存（esbuild など）を `pnpm-workspace.yaml` の `allowBuilds` に入れないとインストールに失敗する。
 
 ### デプロイ
 
-本番では `apps/web` もCloudflare Worker（Static Assets + `worker/index.ts`）としてデプロイし、`/api/*` をService Binding経由で `apps/api` Workerへ転送する。同一オリジンの `/api` が成立するため、`apiClient` の既定baseURL（`${window.location.origin}/api`）がそのまま使え、CORSに依存しない。
+本番は Amplify Gen 3 にこのリポジトリを **Git 接続**して行う（push で自動デプロイ）。GitHub Actions はCIのみで、デプロイしない。
 
-本番相当の動作確認（ローカルで両Workerを同時起動）:
-
-```bash
-pnpm --filter @repo/web build
-pnpm --filter @repo/web dev:worker   # web worker + api worker (auxiliary) を同時起動
-```
-
-- `/` やクライアントルーティング先の直リンク（例 `/products/xxx`）でSPAフォールバック（`index.html`）が返ること
-- `/api/products` が `apps/api` の `GET /products` に到達すること（`run_worker_first` が効いていない場合、ここでもindex.htmlが返る）
-
-初回のみ、D1データベースの実体をCloudflare上に作成する:
+初回のみ（AWS の認証情報が必要。`aws login` など）:
 
 ```bash
-pnpm --filter @repo/api exec wrangler d1 create template-monorepo-db
-# 出力された database_id を apps/api/wrangler.jsonc の d1_databases[].database_id に直接書き込む
+# リポジトリのルートで。IAM ロールとアプリを作り、GitHub リポジトリを Git 接続し、apps/web をビルド対象にする
+aws amplifygen3 create --git . --git-branch main --filter apps/web
+git diff apps/web/amplify.jsonc  # create は amplify.jsonc を書き出すので、spa_fallback や backend.auth が消えていないか確認する
 ```
 
-`database_id` はUUIDでありCloudflareアカウントの認証情報（`wrangler login` の認証情報やAPIトークン）が無ければ操作できないため、`wrangler.jsonc` に直接コミットしてよい（`d1_databases[].database_id` はwranglerがバインディング解決に使う静的な設定値であり、`${VAR}` 展開にもsecrets/vars（`wrangler secret put` など、いずれもWorkerの実行時に `env.XXX` として参照する値専用の仕組み）にも対応しない）。
-
-```bash
-pnpm --filter @repo/api db:migrate:remote   # リモートD1にマイグレーション適用
-```
-
-デプロイ:
-
-```bash
-pnpm --filter @repo/api deploy
-pnpm --filter @repo/web build && pnpm --filter @repo/web deploy
-# または pnpm deploy（api → web の順で実行）
-```
-
-`apps/web/wrangler.jsonc` の `services[0].service` は `apps/api/wrangler.jsonc` の `name`（`template-monorepo-api`）と一致させる必要がある。Service Bindingは同一Cloudflareアカウント内のWorker名で解決されるため、apps/apiを先にデプロイしておくこと。
+- `main` への push が production、その他のブランチ・PR は preview 環境にデプロイされる。**ブランチや PR ごとに別のバックエンド（別DB）が作られ、マージやクローズでは消えない。** 不要になったら `aws amplifygen3 branch delete --name <branch> --env preview` で消す（放置すると費用がかかり続ける）。
+- マイグレーションはデプロイ時に `migrations/` から適用される。`seed.sql` はクラウドには流れない。
+- ビルド時に `AMPLIFY_BACKEND_URL` / `AMPLIFY_BACKEND_PUBLISHABLE_KEY` が注入され、Vite が JS に埋め込む。公開キーはフロントエンドに埋め込んでよい値（`anon` 権限しか持たず、RLS が効く）。
+- 無料プランでは preview と production 以外の環境は作れない。7日間アクセスのないバックエンドは一時停止する。
 
 ### UIコンポーネントの追加
 

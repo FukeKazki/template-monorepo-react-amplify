@@ -10,6 +10,9 @@ export class ProductNotFoundError extends TaggedError("ProductNotFoundError")<{
 
 export type ProductDetailRecord = { id: string; name: string; price: number; imageUrl: string };
 
+// Data API で select する列。DB の image_url を imageUrl に別名で受ける
+export const PRODUCT_RECORD_COLUMNS = "id, name, price, imageUrl:image_url";
+
 export type FetchProductDetail = (
   id: string,
 ) => Promise<ProductDetailRecord | ProductNotFoundError | FetchProductDetailError>;
