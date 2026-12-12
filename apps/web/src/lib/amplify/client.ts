@@ -6,8 +6,4 @@ import type { Database } from "./database.types";
 export const backend = createClient<Database>(
   import.meta.env.AMPLIFY_BACKEND_URL,
   import.meta.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY,
-  {
-    // MSWがfetchをパッチする前にclientが生成されても最新のfetchを使うよう遅延解決する
-    global: { fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args) },
-  },
 );
