@@ -3,7 +3,6 @@ packages:
 allowBuilds:
   esbuild: true
   msw: true
-  workerd: true
 minimumReleaseAgeExclude:
   - "@fukke0906/definefn@0.1.0"
 # 間接依存の脆弱性対応（親パッケージの範囲内更新だけでは修正版に上がらないもの）

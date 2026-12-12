@@ -1,66 +1,62 @@
-# template-monorepo-react
+# template-monorepo-react-amplify
 
-pnpm workspaces によるモノレポの最小構成テンプレート。
+pnpm workspaces によるモノレポの最小構成テンプレート。[AWS Amplify Gen 3](https://docs.aws.amazon.com/amplify/latest/userguide/welcome.html) に Git 接続するだけで、フロントエンドとバックエンド（PostgreSQL・認証）をまとめてデプロイできる。
 
 ## 構成
 
 ```
 apps/
-  web/    Vite + React + TypeScript（Cloudflare Workers Static Assets としてもデプロイ可能）
-  api/    Hono + Cloudflare Workers
+  web/            Vite + React + TypeScript の SPA
+    amplify.jsonc   Amplify のアプリ設定（デプロイ・SPAフォールバック・認証）
+    migrations/     テーブル定義と行レベルセキュリティ（SQL）
+    seed.sql        ローカル開発用の初期データ
 ```
 
+- バックエンド: Amplify Gen 3 のマネージドバックエンド（PostgreSQL + PostgREST互換の Data API + [Better Auth](https://www.better-auth.com/) による認証）。自前のAPIサーバーは持たず、SPA から `@aws-amplifygen3/backend-client-js` で直接呼ぶ。認可は行レベルセキュリティ（RLS）で書く。
 - パッケージマネージャ: pnpm
 - Lint / Format: [oxlint](https://oxc.rs/) / [oxfmt](https://oxc.rs/)
-- `apps/web` と `apps/api` はコードを共有せず、`apps/api/openapi.json`（OpenAPIスキーマ）だけを介して繋がる
 
 ### apps/web
 
 - [Vite](https://vite.dev/) + [React](https://react.dev/) + TypeScript
-- ルーティング: [TanStack Router](https://tanstack.com/router)（`@tanstack/router-plugin` によるファイルベースルーティング、`src/routes/` 配下から `routeTree.gen.ts` を自動生成）
-- データフェッチ: [TanStack Query](https://tanstack.com/query) + [openapi-fetch](https://openapi-ts.dev/openapi-fetch/)（`apps/api/openapi.json` から `openapi-typescript` で型を生成し、型安全なAPIクライアントとして利用）
+- ルーティング: [TanStack Router](https://tanstack.com/router)（ファイルベース。`routes/_authenticated/` 配下はサインイン必須）
+- データフェッチ: [TanStack Query](https://tanstack.com/query) + Amplify の Data API（テーブルの型は `pnpm --filter @repo/web gen:types` でDBから生成してコミット）
+- 認証: メールアドレス + パスワード（サインイン・サインアップ画面を同梱）
 - テーブル: [TanStack Table](https://tanstack.com/table)（`shadcn/ui` のDataTableパターンで利用）
 - スキーマ検証: [valibot](https://valibot.dev/)
-- APIモック: [MSW](https://mswjs.io/)（開発サーバー・テスト・Storybookの3箇所で同じハンドラを共有）
+- APIモック: [MSW](https://mswjs.io/)（unitテストとStorybookで同じハンドラを共有）
 - スタイリング: [Tailwind CSS](https://tailwindcss.com/)
 - UIコンポーネント: [shadcn/ui](https://ui.shadcn.com/)（[base-ui](https://base-ui.com/) ベース）
 - テスト: [Vitest](https://vitest.dev/)（`unit` プロジェクトはjsdom、`storybook` プロジェクトは[Playwright](https://playwright.dev/)経由の実Chromiumで実行） + [Testing Library](https://testing-library.com/)
-- コンポーネントカタログ: [Storybook](https://storybook.js.org/)（a11y / vitest / docs アドオン、msw-storybook-addon導入済み）
-- 本番デプロイ: Cloudflare Workers（Static Assets + `worker/index.ts` の薄いエントリ）
-
-### apps/api
-
-- [Hono](https://hono.dev/) を使った [Cloudflare Workers](https://workers.cloudflare.com/) 上のAPIサーバー
-- スキーマ検証: [valibot](https://valibot.dev/)
-- OpenAPIドキュメント生成: [hono-openapi](https://github.com/rhinobase/hono-openapi)（`scripts/generate-openapi.ts` で `openapi.json` を出力し、コミット対象とする）
+- コンポーネントカタログ: [Storybook](https://storybook.js.org/)
 
 ## ローカルでの動かし方
 
+前提: Node.js 24、pnpm、Docker（または Finch）、`aws amplifygen3` を含む最新の AWS CLI v2（`aws amplifygen3 help` で確認）。ローカルでは AWS アカウントは不要。
+
 ```bash
 pnpm install
-pnpm dev                        # apps/web の Vite dev server（デフォルトはMSWモック）
+pnpm dev                                   # Docker 上のローカルバックエンド + Vite（http://localhost:5173）
+pnpm --filter @repo/web db:seed            # 別ターミナルで初期データを投入
 ```
 
-実際の `apps/api` に繋ぐ場合:
-
-```bash
-pnpm dev:api                    # ターミナル1: wrangler dev (http://localhost:8787)
-USE_MOCK=false pnpm dev         # ターミナル2: MSWを止めてViteのproxy経由でapps/apiへ
-```
+`/sign-up` でアカウントを作るとサインインした状態になる。colima を使っている場合、リポジトリはホームディレクトリ配下に置くこと（`/tmp` などでは起動に失敗する）。
 
 - `pnpm lint` — oxlintでlint
 - `pnpm format` / `pnpm format:check` — oxfmtでフォーマット / チェック
-- `pnpm typecheck` — 各ワークスペースの型チェック（内部で `apps/api/openapi.json` からの型生成を実行）
-- `pnpm build` — 各ワークスペースのビルド
-- `pnpm test` — 各ワークスペースのテスト（Vitestの `unit` + `storybook` プロジェクトを実行。CIでは `unit` のみ実行）
+- `pnpm typecheck` — 型チェック
+- `pnpm build` — ビルド
+- `pnpm test` — テスト（Vitestの `unit` + `storybook` プロジェクトを実行。CIでは `unit` のみ実行）
 - `pnpm --filter @repo/web storybook` — Storybookの起動
 
 ## デプロイ
 
-`apps/web` / `apps/api` とも Cloudflare Workers 上にデプロイする。`apps/web` は `/api/*` をService Binding経由で `apps/api` Workerへ転送するため、同一オリジンの `/api` として本番でもAPIにアクセスできる（CORS不要）。
+リポジトリのルートで一度だけ実行する（AWS の認証情報が必要）。
 
 ```bash
-pnpm deploy    # apps/api → apps/web の順に wrangler deploy
+aws amplifygen3 create --git . --git-branch main --filter apps/web
 ```
 
-詳細は [AGENTS.md](AGENTS.md) の「デプロイ」セクションを参照。
+以降は `main` への push で production に、その他のブランチ・PR は preview 環境に自動デプロイされる。ブランチごとに作られるバックエンドは自動では消えないので、不要になったら `aws amplifygen3 branch delete` で消す。
+
+詳細は [AGENTS.md](AGENTS.md) の「ローカル開発」「デプロイ」セクションを参照。

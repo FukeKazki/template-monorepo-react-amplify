@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { TaggedError } from "better-result";
-import { apiClient } from "@/lib/hono/client";
+import { backend } from "@/lib/amplify/client";
+import { PRODUCT_RECORD_COLUMNS } from "../port/fetch-product-detail";
 import { constructProductList } from "../read-model/product-list";
 
 export class FetchProductListError extends TaggedError("FetchProductListError")<{
@@ -8,11 +9,11 @@ export class FetchProductListError extends TaggedError("FetchProductListError")<
 }> {}
 
 const fetchProductList = async () => {
-  const res = await apiClient.products.$get();
-  if (res.status !== 200) {
-    throw new FetchProductListError({ cause: await res.json() });
+  const { data, error } = await backend.from("products").select(PRODUCT_RECORD_COLUMNS);
+  if (error) {
+    throw new FetchProductListError({ cause: error });
   }
-  return await res.json();
+  return data;
 };
 
 export const useProductList = () => {

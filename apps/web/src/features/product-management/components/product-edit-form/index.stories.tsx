@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import * as v from "valibot";
-import { defaultProducts } from "@/lib/msw/handlers";
+import { defaultProducts, pgrstJson, productsUrl } from "@/lib/msw/handlers";
 import { ProductIdSchema } from "../../read-model/product-id";
 import { ProductEditForm } from "./index";
 
@@ -56,7 +56,7 @@ export const ValidationError: Story = {
 export const SubmitError: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.put("/api/products/:id", () =>
+      http.patch(productsUrl, () =>
         HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
       ),
     );
@@ -88,10 +88,9 @@ export const NotFound: Story = {
 export const InvalidData: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.get("/api/products/:id", ({ params }) => {
-        const product = defaultProducts.find((product) => product.id === params.id);
-        return HttpResponse.json({ ...(product ?? defaultProducts[0]!), imageUrl: "invalid-url" });
-      }),
+      http.get(productsUrl, ({ request }) =>
+        pgrstJson(request, [{ ...defaultProducts[0]!, imageUrl: "invalid-url" }]),
+      ),
     );
   },
   play: async ({ canvasElement }) => {

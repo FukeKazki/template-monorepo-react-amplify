@@ -1,0 +1,22 @@
+{
+  "name": "template-monorepo-react",
+  "env": {
+    "production": {},
+    "preview": {},
+  },
+  "deploy": {
+    // Amplify の root-dir は apps/web。pnpm は親の pnpm-workspace.yaml を見て workspace 全体を入れる
+    "install": "pnpm install --frozen-lockfile",
+    "build": "pnpm build",
+    "output_directory": "dist",
+  },
+  // クライアントルーティング（TanStack Router）の直リンクを index.html に返す
+  "spa_fallback": "/index.html",
+  "backend": {
+    // auth ブロックを書くと既定値が丸ごと置き換わるため、emailAndPassword.enabled を必ず書く
+    "auth": {
+      "appName": "Template Monorepo React",
+      "emailAndPassword": { "enabled": true },
+    },
+  },
+}

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { expect, userEvent, waitFor, within } from "storybook/test";
+import { productsUrl } from "@/lib/msw/handlers";
 import { ProductRegisterForm } from "./index";
 
 const meta = {
@@ -39,7 +40,7 @@ export const ValidationError: Story = {
 export const SubmitError: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.post("/api/products", () =>
+      http.post(productsUrl, () =>
         HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
       ),
     );
