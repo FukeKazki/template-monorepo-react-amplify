@@ -1,16 +1,18 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import * as v from "valibot";
-import { defaultProducts, pgrstJson, productsUrl } from "@/lib/msw/handlers";
-import { ProductIdSchema } from "../../read-model/product-id";
+import { pgrstJson } from "@/lib/msw/backend";
+import { ProductIdSchema } from "../../dto/product-id";
+import { PRODUCT_EXAMPLES } from "../../msw/examples";
+import { PRODUCTS_URL } from "../../msw/handlers";
 import { ProductEditForm } from "./index";
 
 const meta = {
   title: "features/ProductManagement/ProductEditForm",
   component: ProductEditForm,
   args: {
-    productId: v.parse(ProductIdSchema, defaultProducts[0]?.id ?? "1"),
+    productId: v.parse(ProductIdSchema, PRODUCT_EXAMPLES[0]?.id ?? "1"),
   },
 } satisfies Meta<typeof ProductEditForm>;
 
@@ -23,7 +25,7 @@ export const Default: Story = {
     const canvas = within(canvasElement);
 
     await waitFor(() =>
-      expect(canvas.getByLabelText("商品名")).toHaveValue(defaultProducts[0]!.name),
+      expect(canvas.getByLabelText("商品名")).toHaveValue(PRODUCT_EXAMPLES[0]!.name),
     );
 
     await userEvent.clear(canvas.getByLabelText("商品名"));
@@ -41,14 +43,17 @@ export const ValidationError: Story = {
     const canvas = within(canvasElement);
 
     await waitFor(() =>
-      expect(canvas.getByLabelText("商品名")).toHaveValue(defaultProducts[0]!.name),
+      expect(canvas.getByLabelText("商品名")).toHaveValue(PRODUCT_EXAMPLES[0]!.name),
     );
 
     await userEvent.clear(canvas.getByLabelText("商品名"));
+    await userEvent.clear(canvas.getByLabelText("価格"));
+    await userEvent.type(canvas.getByLabelText("価格"), "-1");
     await userEvent.clear(canvas.getByLabelText("画像URL"));
     await userEvent.click(canvas.getByRole("button", { name: "更新する" }));
 
     await expect(canvas.findByText("商品名を入力してください")).resolves.toBeInTheDocument();
+    await expect(canvas.findByText("価格は0以上で入力してください")).resolves.toBeInTheDocument();
     await expect(canvas.findByText("画像URLを入力してください")).resolves.toBeInTheDocument();
   },
 };
@@ -56,7 +61,7 @@ export const ValidationError: Story = {
 export const SubmitError: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.patch(productsUrl, () =>
+      http.patch(PRODUCTS_URL, () =>
         HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
       ),
     );
@@ -65,7 +70,7 @@ export const SubmitError: Story = {
     const canvas = within(canvasElement);
 
     await waitFor(() =>
-      expect(canvas.getByLabelText("商品名")).toHaveValue(defaultProducts[0]!.name),
+      expect(canvas.getByLabelText("商品名")).toHaveValue(PRODUCT_EXAMPLES[0]!.name),
     );
 
     await userEvent.click(canvas.getByRole("button", { name: "更新する" }));
@@ -88,8 +93,8 @@ export const NotFound: Story = {
 export const InvalidData: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.get(productsUrl, ({ request }) =>
-        pgrstJson(request, [{ ...defaultProducts[0]!, imageUrl: "invalid-url" }]),
+      http.get(PRODUCTS_URL, ({ request }) =>
+        pgrstJson(request, [{ ...PRODUCT_EXAMPLES[0]!, imageUrl: "invalid-url" }]),
       ),
     );
   },
@@ -99,5 +104,33 @@ export const InvalidData: Story = {
     await expect(
       canvas.findByText("商品データの形式が不正なため表示できません。"),
     ).resolves.toBeInTheDocument();
+  },
+};
+
+export const Loading: Story = {
+  beforeEach({ msw }) {
+    msw.use(
+      http.get(PRODUCTS_URL, async () => {
+        await delay("infinite");
+        return HttpResponse.json([]);
+      }),
+    );
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.findByText("読み込み中...")).resolves.toBeInTheDocument();
+  },
+};
+
+export const FetchError: Story = {
+  beforeEach({ msw }) {
+    msw.use(
+      http.get(PRODUCTS_URL, () =>
+        HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
+      ),
+    );
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.findByText("商品詳細の取得に失敗しました。")).resolves.toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "再試行" })).toBeVisible();
   },
 };

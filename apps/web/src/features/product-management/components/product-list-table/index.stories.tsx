@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { delay, http, HttpResponse } from "msw";
 import { expect, within } from "storybook/test";
-import { defaultProducts, productsUrl } from "@/lib/msw/handlers";
+import { PRODUCT_EXAMPLES } from "../../msw/examples";
+import { PRODUCTS_URL } from "../../msw/handlers";
 import { ProductListTable } from "./index";
 
 const meta = {
@@ -17,7 +18,7 @@ export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    for (const product of defaultProducts) {
+    for (const product of PRODUCT_EXAMPLES) {
       await expect(canvas.findByText(product.name)).resolves.toBeInTheDocument();
     }
   },
@@ -26,9 +27,9 @@ export const Default: Story = {
 export const Loading: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.get(productsUrl, async () => {
+      http.get(PRODUCTS_URL, async () => {
         await delay("infinite");
-        return HttpResponse.json([]);
+        return HttpResponse.json(PRODUCT_EXAMPLES);
       }),
     );
   },
@@ -41,7 +42,7 @@ export const Loading: Story = {
 
 export const Empty: Story = {
   beforeEach({ msw }) {
-    msw.use(http.get(productsUrl, () => HttpResponse.json([])));
+    msw.use(http.get(PRODUCTS_URL, () => HttpResponse.json([])));
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -50,10 +51,30 @@ export const Empty: Story = {
   },
 };
 
+export const InvalidData: Story = {
+  beforeEach({ msw }) {
+    msw.use(
+      http.get(PRODUCTS_URL, () =>
+        HttpResponse.json([
+          ...PRODUCT_EXAMPLES,
+          { ...PRODUCT_EXAMPLES[0]!, imageUrl: "invalid-url" },
+        ]),
+      ),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      canvas.findByText("商品データの形式が不正なため表示できません。"),
+    ).resolves.toBeInTheDocument();
+  },
+};
+
 export const FetchError: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.get(productsUrl, () =>
+      http.get(PRODUCTS_URL, () =>
         HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
       ),
     );

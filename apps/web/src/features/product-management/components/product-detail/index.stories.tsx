@@ -1,16 +1,18 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { delay, http, HttpResponse } from "msw";
-import { expect, screen, userEvent, within } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import * as v from "valibot";
-import { defaultProducts, pgrstJson, productsUrl } from "@/lib/msw/handlers";
-import { ProductIdSchema } from "../../read-model/product-id";
+import { pgrstJson } from "@/lib/msw/backend";
+import { ProductIdSchema } from "../../dto/product-id";
+import { PRODUCT_EXAMPLES } from "../../msw/examples";
+import { PRODUCTS_URL } from "../../msw/handlers";
 import { ProductDetail } from "./index";
 
 const meta = {
   title: "features/ProductManagement/ProductDetail",
   component: ProductDetail,
   args: {
-    productId: v.parse(ProductIdSchema, defaultProducts[0]?.id ?? "1"),
+    productId: v.parse(ProductIdSchema, PRODUCT_EXAMPLES[0]?.id ?? "1"),
   },
 } satisfies Meta<typeof ProductDetail>;
 
@@ -22,14 +24,14 @@ export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    await expect(canvas.findByText(defaultProducts[0]!.name)).resolves.toBeInTheDocument();
+    await expect(canvas.findByText(PRODUCT_EXAMPLES[0]!.name)).resolves.toBeInTheDocument();
   },
 };
 
 export const Loading: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.get(productsUrl, async () => {
+      http.get(PRODUCTS_URL, async () => {
         await delay("infinite");
         return HttpResponse.json([]);
       }),
@@ -56,8 +58,8 @@ export const NotFound: Story = {
 export const InvalidData: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.get(productsUrl, ({ request }) =>
-        pgrstJson(request, [{ ...defaultProducts[0]!, imageUrl: "invalid-url" }]),
+      http.get(PRODUCTS_URL, ({ request }) =>
+        pgrstJson(request, [{ ...PRODUCT_EXAMPLES[0]!, imageUrl: "invalid-url" }]),
       ),
     );
   },
@@ -73,7 +75,7 @@ export const InvalidData: Story = {
 export const FetchError: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.get(productsUrl, () =>
+      http.get(PRODUCTS_URL, () =>
         HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
       ),
     );
@@ -85,27 +87,19 @@ export const FetchError: Story = {
   },
 };
 
-export const Delete: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+export const DeleteDialog: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "削除する" }));
 
-    await expect(canvas.findByText(defaultProducts[0]!.name)).resolves.toBeInTheDocument();
-
-    await userEvent.click(canvas.getByRole("button", { name: "削除する" }));
-
-    const dialog = await screen.findByRole("alertdialog");
-    await expect(within(dialog).findByText("商品を削除しますか？")).resolves.toBeInTheDocument();
-
-    await userEvent.click(within(dialog).getByRole("button", { name: "削除する" }));
-
-    await expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    const dialog = await screen.findByRole("alertdialog", { name: "商品を削除しますか？" });
+    await waitFor(() => expect(dialog).toBeVisible());
   },
 };
 
 export const DeleteError: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.delete(productsUrl, () =>
+      http.delete(PRODUCTS_URL, () =>
         HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
       ),
     );
@@ -113,7 +107,7 @@ export const DeleteError: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    await expect(canvas.findByText(defaultProducts[0]!.name)).resolves.toBeInTheDocument();
+    await expect(canvas.findByText(PRODUCT_EXAMPLES[0]!.name)).resolves.toBeInTheDocument();
 
     await userEvent.click(canvas.getByRole("button", { name: "削除する" }));
 

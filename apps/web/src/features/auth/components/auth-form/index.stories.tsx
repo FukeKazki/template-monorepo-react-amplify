@@ -1,9 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { expect, userEvent, within } from "storybook/test";
+import { AUTH_URL } from "../../msw/handlers";
 import { AuthForm } from "./index";
-
-const backendUrl = import.meta.env.AMPLIFY_BACKEND_URL;
 
 const meta = {
   title: "features/Auth/AuthForm",
@@ -59,7 +58,7 @@ export const ValidationError: Story = {
 export const SubmitError: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.post(`${backendUrl}/auth/sign-in/email`, () =>
+      http.post(`${AUTH_URL}/sign-in/email`, () =>
         HttpResponse.json(
           { message: "Invalid email or password", code: "INVALID_EMAIL_OR_PASSWORD" },
           { status: 401 },
@@ -75,5 +74,6 @@ export const SubmitError: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "サインイン" }));
 
     await expect(canvas.findByText("サインインに失敗しました。")).resolves.toBeInTheDocument();
+    await expect(canvas.getByText("Invalid email or password")).toBeInTheDocument();
   },
 };

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
 import { expect, userEvent, waitFor, within } from "storybook/test";
-import { productsUrl } from "@/lib/msw/handlers";
+import { PRODUCTS_URL } from "../../msw/handlers";
 import { ProductRegisterForm } from "./index";
 
 const meta = {
@@ -30,9 +30,12 @@ export const ValidationError: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
+    await userEvent.clear(canvas.getByLabelText("価格"));
+    await userEvent.type(canvas.getByLabelText("価格"), "-1");
     await userEvent.click(canvas.getByRole("button", { name: "登録する" }));
 
     await expect(canvas.findByText("商品名を入力してください")).resolves.toBeInTheDocument();
+    await expect(canvas.findByText("価格は0以上で入力してください")).resolves.toBeInTheDocument();
     await expect(canvas.findByText("画像URLを入力してください")).resolves.toBeInTheDocument();
   },
 };
@@ -40,7 +43,7 @@ export const ValidationError: Story = {
 export const SubmitError: Story = {
   beforeEach({ msw }) {
     msw.use(
-      http.post(productsUrl, () =>
+      http.post(PRODUCTS_URL, () =>
         HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
       ),
     );
