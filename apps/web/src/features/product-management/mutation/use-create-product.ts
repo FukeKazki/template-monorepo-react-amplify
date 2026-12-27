@@ -1,38 +1,25 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { TaggedError } from "better-result";
-import { backend } from "@/lib/amplify/client";
-import { PRODUCT_RECORD_COLUMNS, type ProductDetailRecord } from "../port/fetch-product-detail";
-
-export class CreateProductError extends TaggedError("CreateProductError")<{
-  cause?: unknown;
-}> {}
-
-type CreateProductInput = Omit<ProductDetailRecord, "id">;
-
-const insertProduct = async ({ imageUrl, ...input }: CreateProductInput) => {
-  const { data, error } = await backend
-    .from("products")
-    .insert({ ...input, image_url: imageUrl })
-    .select(PRODUCT_RECORD_COLUMNS)
-    .single();
-  if (error) {
-    throw new CreateProductError({ cause: error });
-  }
-  return data;
-};
+import { type ErrorOf, throwIfError } from "@/lib/better-result/throw-if-error";
+import {
+  type ProductRegisterFormValues,
+  toCreateProductRequestDto,
+} from "../form-model/product-register-form";
+import { productKeys } from "../query/product-keys";
+import { createProduct } from "../repo/create-product";
 
 export const useCreateProduct = () => {
   const queryClient = useQueryClient();
-  const {
-    mutateAsync: createProduct,
-    isPending: isCreatingProduct,
-    error,
-  } = useMutation<ProductDetailRecord, CreateProductError, CreateProductInput>({
-    mutationFn: insertProduct,
+  const { mutateAsync, isPending, error } = useMutation<
+    undefined,
+    ErrorOf<typeof createProduct>,
+    ProductRegisterFormValues
+  >({
+    mutationFn: async (values) =>
+      throwIfError(await createProduct(toCreateProductRequestDto(values))),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["productList"] });
+      queryClient.invalidateQueries({ queryKey: productKeys.list() });
     },
   });
 
-  return { createProduct, isCreatingProduct, error };
+  return { createProduct: mutateAsync, isCreatingProduct: isPending, error };
 };

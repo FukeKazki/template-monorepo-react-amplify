@@ -1,22 +1,25 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { backend } from "@/lib/amplify/client";
-import { Button } from "@/ui/button";
+import { useSignOut } from "../../mutation/use-sign-out";
+import { SignOutButtonPresentation } from "./presentation";
 
 export const SignOutButton = () => {
-  const queryClient = useQueryClient();
+  const { signOut, isSigningOut, error } = useSignOut();
   const navigate = useNavigate();
 
-  const signOut = async () => {
-    await backend.auth.signOut();
-    // 前のユーザーで取得したデータを次のユーザーに見せない
-    queryClient.clear();
-    await navigate({ to: "/sign-in" });
+  const onSignOut = async () => {
+    try {
+      await signOut();
+      await navigate({ to: "/sign-in" });
+    } catch {
+      // サインアウトのエラーは useSignOut が返す error で表示するため、ここでは握りつぶす
+    }
   };
 
   return (
-    <Button variant="outline" onClick={signOut}>
-      サインアウト
-    </Button>
+    <SignOutButtonPresentation
+      signOutError={error}
+      isSigningOut={isSigningOut}
+      onSignOut={onSignOut}
+    />
   );
 };

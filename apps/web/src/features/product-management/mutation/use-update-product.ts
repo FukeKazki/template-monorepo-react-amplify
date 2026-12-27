@@ -1,38 +1,32 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { TaggedError } from "better-result";
-import { backend } from "@/lib/amplify/client";
-import { PRODUCT_RECORD_COLUMNS, type ProductDetailRecord } from "../port/fetch-product-detail";
+import { type ErrorOf, throwIfError } from "@/lib/better-result/throw-if-error";
+import type { ProductId } from "../dto/product-id";
+import {
+  type ProductEditFormValues,
+  toUpdateProductRequestDto,
+} from "../form-model/product-edit-form";
+import { productKeys } from "../query/product-keys";
+import { updateProduct } from "../repo/update-product";
 
-export class UpdateProductError extends TaggedError("UpdateProductError")<{
-  cause?: unknown;
-}> {}
-
-const updateProductRecord = async ({ id, imageUrl, ...input }: ProductDetailRecord) => {
-  const { data, error } = await backend
-    .from("products")
-    .update({ ...input, image_url: imageUrl })
-    .eq("id", id)
-    .select(PRODUCT_RECORD_COLUMNS)
-    .single();
-  if (error) {
-    throw new UpdateProductError({ cause: error });
-  }
-  return data;
-};
+type UpdateProductInput = { id: ProductId; values: ProductEditFormValues };
 
 export const useUpdateProduct = () => {
   const queryClient = useQueryClient();
-  const {
-    mutateAsync: updateProduct,
-    isPending: isUpdatingProduct,
-    error,
-  } = useMutation<ProductDetailRecord, UpdateProductError, ProductDetailRecord>({
-    mutationFn: updateProductRecord,
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["productList"] });
-      queryClient.invalidateQueries({ queryKey: ["productDetail", data.id] });
+  const { mutateAsync, isPending, error } = useMutation<
+    undefined,
+    ErrorOf<typeof updateProduct>,
+    UpdateProductInput
+  >({
+    mutationFn: async ({ id, values }) =>
+      throwIfError(await updateProduct(id, toUpdateProductRequestDto(values))),
+    onSuccess: async (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: productKeys.list() });
+      // 編集フォームはキャッシュのDTOを初期値にするため、更新直後の再編集で古い値が出ないよう再取得を待つ
+      await queryClient.invalidateQueries({
+        queryKey: productKeys.detail(variables.id),
+      });
     },
   });
 
-  return { updateProduct, isUpdatingProduct, error };
+  return { updateProduct: mutateAsync, isUpdatingProduct: isPending, error };
 };

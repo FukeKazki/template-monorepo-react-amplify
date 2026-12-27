@@ -1,26 +1,19 @@
-import { Button } from "@/ui/button";
-import { DataTable } from "@/ui/data-table";
 import { useProductList } from "../../query/use-product-list";
-import { columns } from "./columns";
+import { ProductListTableError } from "./error";
+import { ProductListTableLoading } from "./loading";
+import { ProductListTablePresentation } from "./presentation";
 
 export const ProductListTable = () => {
-  const { productList, error, isPending, refetchProductList } = useProductList();
+  const { data: productList, error, isPending, refetch } = useProductList();
 
   if (isPending) {
-    return <p className="text-muted-foreground text-sm">読み込み中...</p>;
+    return <ProductListTableLoading />;
   }
 
-  if (error) {
-    return (
-      <div role="alert" className="flex flex-col items-start gap-2">
-        <p className="text-destructive">商品一覧の取得に失敗しました。</p>
-        <p className="text-muted-foreground text-sm">{error.message}</p>
-        <Button variant="outline" onClick={() => refetchProductList()}>
-          再試行
-        </Button>
-      </div>
-    );
+  // 再取得だけが失敗したときは、取得済みのデータを表示し続ける
+  if (!productList) {
+    return <ProductListTableError error={error} onRetry={() => refetch()} />;
   }
 
-  return <DataTable columns={columns} data={productList} />;
+  return <ProductListTablePresentation productList={productList} />;
 };

@@ -27,7 +27,7 @@ apps/
 - APIモック: [MSW](https://mswjs.io/)（unitテストとStorybookで同じハンドラを共有）
 - スタイリング: [Tailwind CSS](https://tailwindcss.com/)
 - UIコンポーネント: [shadcn/ui](https://ui.shadcn.com/)（[base-ui](https://base-ui.com/) ベース）
-- テスト: [Vitest](https://vitest.dev/)（`unit` プロジェクトはjsdom、`storybook` プロジェクトは[Playwright](https://playwright.dev/)経由の実Chromiumで実行） + [Testing Library](https://testing-library.com/)
+- テスト: [Vitest](https://vitest.dev/)（`unit` プロジェクトはNode。DOMが必要なテストだけファイル単位でjsdomを指定、`storybook` プロジェクトは[Playwright](https://playwright.dev/)経由の実Chromiumで実行） + [Testing Library](https://testing-library.com/)
 - コンポーネントカタログ: [Storybook](https://storybook.js.org/)
 
 ## ローカルでの動かし方
@@ -60,3 +60,11 @@ aws amplifygen3 create --git . --git-branch main   # --filter は付けない（
 以降は `main` への push で production に、その他のブランチ・PR は preview 環境に自動デプロイされる。ブランチごとに作られるバックエンドは自動では消えないので、不要になったら `aws amplifygen3 branch delete` で消す。
 
 詳細は [AGENTS.md](AGENTS.md) の「ローカル開発」「デプロイ」セクションを参照。
+
+## ドメイン知識
+
+業務の用語、ルール、操作の定義は [documents/knowledge/](documents/knowledge/index.md) に [OKF](https://github.com/open-knowledge-format/open-knowledge-format)（YAML frontmatter 付きの Markdown）形式で置く。書き方は [documents/knowledge/README.md](documents/knowledge/README.md) を参照。
+
+## エージェント向けの skill
+
+設計方針と Storybook・OKF の skill を `.claude/skills/`（Claude Code 用）と `.agents/skills/`（その他のエージェント用）に置く。どの作業でどれを使うかは [AGENTS.md](AGENTS.md) を参照。
