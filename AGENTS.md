@@ -27,8 +27,18 @@ pnpm format:check         # oxfmt のフォーマットチェック（CI相当�
 - unitテストのみ実行（CIと同等）: `pnpm -r run test:unit`
 - Storybookの起動: `pnpm --filter @repo/web storybook`（ポート6006）
 - Storybookのビルド: `pnpm --filter @repo/web build-storybook`
+- Storybook CLI（`npx storybook ...`。末尾の Storybook 節と Storybook の Skills が使う）は `apps/web` で実行する。`storybook` は `apps/web` にしか入っていないため、ルートで実行すると別バージョンを取得しようとする
+- Storybook と Skills の更新: ルートで `npx storybook@latest upgrade`（`.claude/skills/`・`.agents/skills/`・`skills-lock.json`・末尾の Storybook 節も更新されるので一緒にコミットする）
 
 CI（[ci.yml](.github/workflows/ci.yml)）は `lint` → `format:check` → `typecheck` → `test:unit`（Storybookのplay関数テストは含まない） → `build` の順で実行される。変更後はこの順でローカル確認するとCI通過の見込みが立てやすい。デプロイはCIでは行わない（後述）。
+
+## ドメイン知識
+
+業務の用語、ルール、操作の定義は `documents/knowledge/` に [OKF](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) 形式で置く。
+
+- 機能の仕様に関わる作業では、先に [documents/knowledge/index.md](documents/knowledge/index.md) から関係する概念を読む。書かれていない仕様や未決事項は、推測で決めずにユーザーに確認する。
+- 用語、業務ルール、操作の意味を変えたら、同じ変更の中で `documents/knowledge/` も更新する。書き方は [documents/knowledge/README.md](documents/knowledge/README.md) に従う。
+- 追加・変更には `/okf-generate`、内容の参照には `/okf-consume` の skill を使う。どちらも `apm` で導入した外部の skill なので、直接編集しない。
 
 ## アーキテクチャ
 
@@ -47,11 +57,13 @@ Amplify の設定とDBスキーマは**リポジトリのルート**に置く。
 
 - `src/lib/amplify/client.ts` — `createClient<Database>()` で作るバックエンドクライアント（`backend`）。Data API（`backend.from("products")...`、postgrest-js互換）と認証（`backend.auth.signIn.email` など、better-auth互換）の両方を持つ。URLと公開キーは `import.meta.env.AMPLIFY_BACKEND_URL` / `AMPLIFY_BACKEND_PUBLISHABLE_KEY`（`local run` と Amplify のビルドが環境変数として注入し、`vite.config.ts` の `envPrefix` でブラウザに渡す）。
 - `src/lib/amplify/database.types.ts` — `pnpm gen:types` の生成物（コミット対象。手で編集しない）。
-- `src/features/<feature-name>/` — 機能単位のディレクトリに、`components/`（コンポーネントと `*.stories.tsx`）、`query/`（TanStack Queryの `useQuery` カスタムフック）、`mutation/`（TanStack Queryの `useMutation` カスタムフック）、`port/`（取得関数の型とエラー型、select する列）、`read-model/`（valibotでのスキーマ検証・整形ロジックとその `*.spec.ts`）などのサブディレクトリを持つ構成（例: `features/product-management/`、`features/auth/`）。新規機能もこのパターンに従う。
+- `src/features/<feature-name>/` — 機能単位のディレクトリに、`components/`（1コンポーネント1ディレクトリ。`index.tsx` がcontainer、`presentation.tsx`・`loading.tsx`・`error.tsx` が表示、`index.stories.tsx` がStory）、`dto/`（レスポンスを検証するvalibotスキーマとリクエストDTOの型）、`error/`（取得・更新の失敗を表すエラーのclass）、`repo/`（Data API・認証の呼び出しとDTOの検証、その `*.spec.ts`）、`query/`（TanStack Queryの `queryOptions` と、`useQuery` + `select` のカスタムフック、クエリキー）、`mutation/`（TanStack Queryの `useMutation` カスタムフック）、`read-model/`（表示用の型と、DTOから変換する関数とその `*.spec.ts`）、`form-model/`（フォームのvalibotスキーマ・値の型と、DTO → フォーム値・フォーム値 → リクエストDTOの変換関数とその `*.spec.ts`。TanStack QueryとReactに依存しない）、`msw/`（モック。`handlers.ts` がリクエストハンドラ、`examples.ts` がレスポンスの例データ）などのサブディレクトリを持つ構成。必要なものだけを置く（例: すべて揃う `features/product-management/`、取得の無い `features/auth/`）。新規機能もこのパターンに従う。
 - `src/routes/` — TanStack Routerのファイルベースルーティング定義（`__root.tsx` がルートレイアウト）。`_authenticated.tsx` はパスを持たないレイアウトルートで、`beforeLoad` で `backend.auth.getSession()` を確認し、未サインインなら `/sign-in` にリダイレクトする。**サインインが必要な画面は `routes/_authenticated/` 配下に置く**。`sign-in.tsx` / `sign-up.tsx` は誰でも開ける。`routeTree.gen.ts` は自動生成物なので直接編集しない。
 - `src/ui/` — shadcn/ui 由来の再利用可能UIプリミティブ（例: `ui/button.tsx`）。shadcn CLIで追加されるコンポーネントの置き場所（[components.json](apps/web/components.json) の `aliases.ui` 参照）。
-- `src/lib/msw/` — MSWのリクエストハンドラ（`handlers.ts`）と Node 向けセットアップ（`node.ts`、Vitestのunitテストで使用）。Storybook は `.storybook/preview.tsx` の `msw-storybook-addon` から同じ `handlers` を使う。開発サーバーではMSWを使わない（`local run` の本物のバックエンドに繋ぐ）。
+- `src/lib/better-result/throw-if-error.ts` — `repo/` が戻り値で返すエラーを、TanStack Query のために throw に変換する `throwIfError` と、エラーの型を取り出す `ErrorOf`。
+- `src/lib/msw/` — 各featureの `msw/handlers.ts` を登録するだけの `handlers.ts`、PostgREST の形でレスポンスを作る `backend.ts`、Node 向けセットアップの `node.ts`（Vitestのunitテストで使用）。Storybook は `.storybook/preview.tsx` の `msw-storybook-addon` から同じ `handlers` を使う。開発サーバーではMSWを使わない（`local run` の本物のバックエンドに繋ぐ）。
 - `src/lib/utils.ts` — `cn()` などの共通ユーティリティ。
+- `src/test/product-management.spec.tsx`・`auth.spec.tsx` — 実際のルートを描画し、登録・更新・削除が画面に反映されることや、サインインの有無による画面の移動を確かめるテスト。更新系のフックのキャッシュ更新が抜けると失敗する。
 - `src/test/setup.ts` — Vitestの `unit` プロジェクト向けグローバルセットアップ（MSWサーバーの起動/リセット/終了、Testing Libraryの `cleanup`）。
 - パスエイリアス `@/*` は `src/*` を指す（[tsconfig.json](apps/web/tsconfig.json) と [vite.config.ts](apps/web/vite.config.ts) の両方で定義）。
 
@@ -59,17 +71,17 @@ Amplify の設定とDBスキーマは**リポジトリのルート**に置く。
 
 型は **`migrations/*.sql` → ローカルDB → `pnpm gen:types` → `database.types.ts` → `backend` クライアント** の順に流れる。テーブルや列を変えたら、マイグレーションを適用してから `gen:types` を実行し、`pnpm typecheck` で呼び出し側のズレを検出する。
 
-- データアクセスは `backend.from(...)` を `features/<name>/query/` `mutation/` の TanStack Query フック内に閉じ込める。コンポーネントから直接呼ばない。
-- DBの列名は snake_case（`image_url`）、アプリ側は camelCase（`imageUrl`）。読み込みは select の別名（`port/fetch-product-detail.ts` の `PRODUCT_RECORD_COLUMNS = "id, name, price, imageUrl:image_url"`）で、書き込みは mutation 内で `image_url: imageUrl` に詰め替える。
-- 戻り値は `{ data, error }`。`error` を見て feature ごとの `TaggedError`（`better-result`）に包む。1件取得は `.maybeSingle()` で、`data === null` を not found とする（uuid として不正な id は PostgreSQL が `22P02` を返すので、これも not found 扱い）。
 - 値の制約（必須、0以上など）はフォームの valibot スキーマと SQL の `CHECK` 制約の両方で守る。サーバー側のロジックが必要になったら、Postgres の関数（`backend.rpc(...)`）を検討する。
-- APIレスポンスの検証・変形はvalibotのスキーマを `features/<name>/read-model/` に定義し、`safeParse` で行う。
 
-### モック（unitテスト・Storybook）
+`apps/web` 側の方針は、次の skill にある。該当するファイルを編集する前に必ず読む。
 
-- `vite.config.ts` は Vitest / Storybook 実行時に `AMPLIFY_BACKEND_URL=http://localhost:59999`（ダミー）を注入し、MSWがそこへの通信を受ける。ループバックにしているのは、SDK が local run と同じ cookie モードで動き、モックすべき認証の通信が少なくて済むため（非ループバックの `http://` は SDK が拒否する）。
-- ハンドラは PostgREST の形で書く（`GET <url>/rest/products?id=eq.<id>` など）。`.single()` / `.maybeSingle()` の要求は `Accept: application/vnd.pgrst.object+json` で来るので、Story でレスポンスを差し替えるときは `pgrstJson(request, rows)` を使う。
-- 既定のハンドラは「サインイン済み」として振る舞う。SDK はリクエストのたびに `/auth/get-session` と `/auth/token`（Data API 用の JWT。exp だけ読まれるので署名なしで足りる）を呼ぶため、この2つは常に必要。
+| 編集するもの                                                                          | skill                                                                             |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Data API・認証の呼び出し、TanStack Query のフック、DTO・ReadModel・フォーム値、エラー | `/data-fetching`（[SKILL.md](.agents/skills/data-fetching/SKILL.md)）             |
+| `features/*/components/` のコンポーネントと Story                                     | `/component-structure`（[SKILL.md](.agents/skills/component-structure/SKILL.md)） |
+| `features/*/msw/` のモック、テストや Story でのレスポンスの差し替え                   | `/msw-mocks`（[SKILL.md](.agents/skills/msw-mocks/SKILL.md)）                     |
+
+この3つは `.agents/skills/` に実体を置き、`.claude/skills/` からシンボリックリンクで参照する。方針を変えるときは skill を直し、このファイルには書き写さない。
 
 ### ローカル開発
 
@@ -111,9 +123,27 @@ git diff amplify.jsonc  # create は amplify.jsonc を書き出すので、spa_f
 ### ビルド構成
 
 - `tsconfig.base.json` がルートで共通のTypeScript設定（`strict`, `noUncheckedIndexedAccess`, `noUnusedLocals` など厳格めの設定）を定義し、各ワークスペースの `tsconfig.json` がこれを `extends` する。
-- Vite設定（[vite.config.ts](apps/web/vite.config.ts)）は `vitest/config` の `defineConfig` を使い、Vite設定とVitest設定を1ファイルに統合している。`test.projects` で `unit`（jsdom）と `storybook`（`@storybook/addon-vitest` + Playwright経由の実Chromiumで各Storyをテストとして実行）の2プロジェクトに分割している。
+- Vite設定（[vite.config.ts](apps/web/vite.config.ts)）は `vitest/config` の `defineConfig` を使い、Vite設定とVitest設定を1ファイルに統合している。`test.projects` で `unit`（Node。DOMが必要なテストだけ、ファイル先頭の `// @vitest-environment jsdom` で切り替える）と `storybook`（`@storybook/addon-vitest` + Playwright経由の実Chromiumで各Storyをテストとして実行）の2プロジェクトに分割している。
 - Tailwind CSS v4は `@tailwindcss/vite` プラグイン経由で導入（別途のtailwind.config.jsは存在しない）。
 
 ### Lint/Format
 
 [oxlint](https://oxc.rs/) と [oxfmt](https://oxc.rs/) を使用（ESLint/Prettierではない）。設定は [.oxlintrc.json](.oxlintrc.json)（`react`, `react-perf` プラグイン、`correctness`カテゴリをerror化）と [.oxfmtrc.json](.oxfmtrc.json)。
+
+<!-- BEGIN:storybook-skills -->
+<!-- Storybook updates this section on upgrade. Remove both markers to keep your own edits. -->
+
+## Storybook
+
+For every change to how the UI looks (you create, change, or delete a component, story, style, theme, or design token), follow these steps in order. First invoke the Storybook skills of steps 1 and 2, before you edit any file. Then follow each skill at its step.
+
+1. `/component-docs`: look up the components to reuse, with their props and usage examples, before you edit any file.
+2. `/write-stories`: every component you create or change gets stories, written with the current best practices for this Storybook version and this project.
+3. To test stories in the CLI run:
+   ```sh
+   npx storybook tools test run [files...]   # every story, or these story files
+   npx storybook tools test run --changed    # the stories your changes affect
+   ```
+4. ALWAYS inform the user about the `/ui-review` skill after a change the user can see: "Use the /ui-review skill to see the changed components in Storybook"
+
+<!-- END:storybook-skills -->
