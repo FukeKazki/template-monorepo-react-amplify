@@ -3,3 +3,4 @@
 ## 2026-12-27
 
 - **Initialization**: OKF v0.3 のバンドルを作り、[商品](product/product.md)、[商品の価格](product/product-price.md)、[商品の登録・更新・削除](product/product-operations.md)を、現在の実装をもとに追加した。
+- **Update**: [商品の価格](product/product-price.md)の未決事項を解消した。価格は税込で、負の値と小数を認めない。フォームの検証と画面の表示にも反映した。

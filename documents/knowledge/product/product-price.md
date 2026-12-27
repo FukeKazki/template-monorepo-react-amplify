@@ -1,11 +1,13 @@
 ---
 type: Business Rule
 title: 商品の価格
-description: 商品の価格は日本円で、0 以上の整数とする。税込かどうかは決まっていない。
+description: 商品の価格は税込の日本円で、0 以上の整数とする。
 tags: [product, price]
-status: draft
-generated: { by: "claude-code/claude-opus-5-6", at: "2026-12-27T11:24:15Z" }
+generated: { by: "claude-code/claude-opus-5-6", at: "2026-12-27T11:34:18Z" }
 sources:
+  - id: price-decision
+    resource: リポジトリ所有者の決定 (2026-12-27)
+    title: 価格の仕様についてのリポジトリ所有者の決定
   - id: products-table
     resource: https://github.com/FukeKazki/template-monorepo-react-amplify/blob/main/migrations/20261212085733_create_products.sql
     title: 商品テーブルの定義
@@ -17,14 +19,11 @@ sources:
     title: フォームの価格の検証
 ---
 
-[商品](product.md)の価格は、画面に日本円の通貨形式で表示する。[^price-label]
+[商品](product.md)の価格は、税込の日本円で表す。[^price-decision] 画面には、日本円の通貨形式に「（税込）」を付けて表示する。[^price-label]
 
-DB は価格を 0 以上の整数に限る。[^products-table] 負の値は、登録・編集フォームも送信前に拒否する。[^form-price]
+価格は 0 以上の整数とする。負の値と小数は認めない。[^price-decision] 登録・編集フォームは、このルールに合わない価格を送信前に拒否する。[^form-price] DB も、0 以上の整数しか保存しない。[^products-table]
 
-# 未決事項
-
-- 価格が税込か税抜か。画面には、どちらとも表示していない。[^price-label]
-- フォームで小数をどう案内するか。フォームの検証には整数のルールが無く、ブラウザの標準の検証が送信を止める。[^form-price]
+[^price-decision]: 価格の仕様についてのリポジトリ所有者の決定
 
 [^products-table]: 商品テーブルの定義
 
