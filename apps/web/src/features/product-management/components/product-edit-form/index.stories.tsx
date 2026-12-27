@@ -47,13 +47,13 @@ export const ValidationError: Story = {
     );
 
     await userEvent.clear(canvas.getByLabelText("商品名"));
-    await userEvent.clear(canvas.getByLabelText("価格"));
-    await userEvent.type(canvas.getByLabelText("価格"), "-1");
+    await userEvent.clear(canvas.getByLabelText("価格（税込）"));
+    await userEvent.type(canvas.getByLabelText("価格（税込）"), "1.5");
     await userEvent.clear(canvas.getByLabelText("画像URL"));
     await userEvent.click(canvas.getByRole("button", { name: "更新する" }));
 
     await expect(canvas.findByText("商品名を入力してください")).resolves.toBeInTheDocument();
-    await expect(canvas.findByText("価格は0以上で入力してください")).resolves.toBeInTheDocument();
+    await expect(canvas.findByText("価格は整数で入力してください")).resolves.toBeInTheDocument();
     await expect(canvas.findByText("画像URLを入力してください")).resolves.toBeInTheDocument();
   },
 };
